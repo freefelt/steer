@@ -28,7 +28,7 @@ esac
 # APK не принимает буквы в version. Для форкового x.y.zkaN пакетная версия —
 # x.y.z-rN, а отображаемая/бинарная остаётся x.y.zkaN. Имена файлов сохраняют VERSION.
 case "$VERSION" in
-    *ka*) PKGVER="${VERSION%%ka*}-r${VERSION##*ka}" ;;
+    *ka*) PKGVER="${VERSION%%ka*}.${VERSION##*ka}-r1" ;;
     *) PKGVER="$VERSION-r1" ;;
 esac
 # Ревизия сборки: чем этот бинарник отличается от релиза с тем же номером версии. Версия
