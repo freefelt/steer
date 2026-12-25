@@ -239,7 +239,6 @@ struct group_cfg {
 struct out_keys {
     char sub_file[256];
     char conf[256];
-    char userspace[16];
     char opts_file[256];
     char domain[128];
     int stream, stream_port;
@@ -395,6 +394,8 @@ struct spec_client {
      * from_is_local). Адреса и MAC в одном клиенте нельзя: nft не умеет «или» внутри правила. */
     char (*from)[64];               /* арена спеки, from_n записей (NULL при 0) */
     size_t from_n;
+    char (*dns)[46];                /* DNS, всегда разрешённые этому клиенту; арена */
+    size_t dns_n;
 };
 
 /* ЧТО: назначения правила. */
@@ -558,6 +559,16 @@ struct spec_dns_up {
     size_t mem_n;
 };
 enum { DNSG_NONE = 0, DNSG_RACE = 1, DNSG_FAILOVER = 2 };
+enum dns_guard_mode { DNSGUARD_BLOCK = 0, DNSGUARD_REDIRECT = 1, DNSGUARD_ALLOW = 2 };
+struct spec_dns_guard {
+    int enabled;
+    char main[46];                   /* main DNS, IPv4; 0 — не задан */
+    int mode;                        /* block | redirect | allow */
+    int only_external;
+    int block_dot;
+    char (*allow)[46];               /* always-allowed DNS; arena */
+    size_t allow_n;
+};
 struct spec_dns {
     /* DNS и правила LAN для клиентов Tailscale/ZeroTier, включая exit-node. Умолчание — 0. */
     int mesh_clients;
@@ -576,6 +587,7 @@ struct spec_dns {
     unsigned other;
     char (*boot)[46];               /* общие серверы bootstrap, арена спеки */
     size_t boot_n;
+    struct spec_dns_guard guard;
 };
 
 /* Пользуется ли резолвер апстримом номер u (с нуля): он общий (`dns.upstream`), для имён вне

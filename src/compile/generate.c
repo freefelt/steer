@@ -1715,7 +1715,118 @@ static void build_guard(struct nft_table *t, const struct spec *sp, const struct
  * существует там и только там, где существует поднимающий резолвер. Настройкой этот
  * выбор делать нельзя — разошедшиеся правило и процесс это ровно тот отказ, который
  * здесь и починен. */
+
+/* ---- DNS Guard (dns.guard): политика для DNS клиентов -------------------------------
+ *
+ * Главный DNS и разрешённые адреса всегда пропускаются; остальные DNS по режиму
+ * block/redirect/allow. Стоит в том же nft-наборе, до обычного заворота DNS; при
+ * включённой защите обычный заворот в резолвер не строится. IPv4, как и прежний
+ * DNS Guard; для IPv6 заворот не строится вовсе. */
+static int guard4_has(const struct spec *sp) {
+    if (!sp->lan.from_n) return 1;
+    for (size_t i = 0; i < sp->lan.from_n; i++) if (from_fam(sp->lan.from[i]) == 4) return 1;
+    return 0;
+}
+static int guard4_client_from(struct nft_rule *r, const struct spec *sp, const char (*from)[64], size_t n, int lan) {
+    if (!n) {
+        if (!lan) return 0;
+        x_ifs(r, sp, 0);
+        return 1;
+    }
+    int any = 0;
+    for (size_t i = 0; i < n; i++) if (from_fam(from[i]) == 4) any = 1;
+    if (!any) return 0;
+    struct group g; memset(&g, 0, sizeof g);
+    g.from = from; g.from_n = n;
+    x_who(r, &g, 0);
+    return 1;
+}
+static int guard4_client(struct nft_rule *r, const struct spec *sp) {
+    return guard4_client_from(r, sp, sp->lan.from, sp->lan.from_n, 1);
+}
+static int guard4_set(struct nft_rule *r, const char *dir, char (*a)[46], size_t n) {
+    if (!a || !n) return 0;
+    struct sbuf b = { .n = 0 };
+    size_t k = 0;
+    sb_add(&b, "%s { ", dir);
+    for (size_t i = 0; i < n; i++) if (from_fam(a[i]) == 4) sb_add(&b, "%s%s", k++ ? ", " : "", a[i]);
+    sb_add(&b, " }");
+    if (k) sb_emit(r, &b); else { sb_free(&b); return 0; }
+    return 1;
+}
+static void build_dns_guard(struct nft_table *t, const struct spec *sp) {
+    const struct spec_dns_guard *g = &sp->dns.guard;
+    static const char *const protos[2] = { "udp", "tcp" };
+    if (!g->enabled) return;
+    if (g->mode == DNSGUARD_ALLOW) return; /* не перехватывать DNS; дальше работают правила steer */
+    struct nft_chain *c = ir_base_chain_add(t, "prerouting_dns", "nat", "prerouting", "dstnat", -2);
+    if (!guard4_has(sp)) return;
+    for (int p = 0; p < 2; p++) {
+        /* индивидуальные разрешения клиента — раньше общей политики */
+        for (size_t ci = 0; ci < sp->client_n; ci++) {
+            const struct spec_client *cl = &sp->client[ci];
+            if (!cl->dns_n) continue;
+            size_t v4 = 0;
+            for (size_t i = 0; i < cl->dns_n; i++) if (from_fam(cl->dns[i]) == 4) v4++;
+            if (!v4) continue;
+            struct nft_rule *r = ir_rule(c);
+            if (!guard4_client_from(r, sp, cl->from, cl->from_n, 0)) continue;
+            guard4_set(r, "ip daddr", cl->dns, cl->dns_n);
+            ir_x(r, "%s dport 53", protos[p]);
+            ir_x(r, "accept");
+        }
+        /* главный DNS и разрешённые адреса — всегда пропускаем */
+        if (g->main[0]) {
+            struct nft_rule *r = ir_rule(c);
+            guard4_client(r, sp);
+            ir_x(r, "ip daddr %s", g->main);
+            ir_x(r, "%s dport 53", protos[p]);
+            ir_x(r, "accept");
+        }
+        if (g->allow_n) {
+            size_t v4 = 0;
+            for (size_t i = 0; i < g->allow_n; i++) if (from_fam(g->allow[i]) == 4) v4++;
+            if (v4) {
+                struct nft_rule *r = ir_rule(c);
+                guard4_client(r, sp);
+                guard4_set(r, "ip daddr", g->allow, g->allow_n);
+                ir_x(r, "%s dport 53", protos[p]);
+                ir_x(r, "accept");
+            }
+        }
+        if (g->only_external) {
+            struct nft_rule *r = ir_rule(c);
+            guard4_client(r, sp);
+            ir_x(r, "%s dport 53", protos[p]);
+            ir_x(r, "fib daddr type local accept");
+            r = ir_rule(c);
+            guard4_client(r, sp);
+            ir_x(r, "ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }");
+            ir_x(r, "%s dport 53", protos[p]);
+            ir_x(r, "accept");
+        }
+        struct nft_rule *r = ir_rule(c);
+        if (!guard4_client(r, sp)) continue;
+        ir_x(r, "%s dport 53", protos[p]);
+        if (g->only_external) ir_x(r, "fib daddr type != local");
+        if (g->mode == DNSGUARD_REDIRECT) {
+            ir_x(r, "dnat ip to %s", g->main);
+        } else {
+            ir_x(r, "drop");
+        }
+    }
+    if (g->mode == DNSGUARD_BLOCK && g->block_dot && guard4_has(sp)) {
+        struct nft_chain *d = ir_base_chain_add(t, "dnsguard_dot", "filter", "prerouting", "filter", 0);
+        struct nft_rule *r = ir_rule(d);
+        guard4_client(r, sp);
+        ir_x(r, "tcp dport 853");
+        if (g->only_external) ir_x(r, "fib daddr type != local");
+        ir_x(r, "drop");
+    }
+}
+
 static void build_dns_redirect(struct nft_table *t, const struct spec *sp) {
+    if (sp->dns.guard.enabled) { build_dns_guard(t, sp); return; }
     /* dstnat - 2: раньше перенаправления TCP в модули (build_tcp_redir) — запрос к 53-му порту
      * забирает резолвер, даже если метка клиента ведёт в выход. */
     struct nft_chain *c = ir_base_chain_add(t, "prerouting_dns", "nat", "prerouting",
@@ -2415,6 +2526,7 @@ static void build_tcp_redir(struct nft_table *t, const struct spec *sp) {
          * выхода такой пакет и прежде доставлялся локально — таблица local стоит раньше правил
          * меток. */
         ir_x(r, "fib daddr type != local");
+        if (sp->dns.guard.enabled) ir_x(r, "tcp dport != 53");
         if (k == 1 && plat()->local_dns) ir_x(r, "tcp dport != 53");
         ir_counter(r, 0, 0);
         ir_x(r, "redirect to :meta mark and 0x%08x map @%s", STEER_MARK_MASK, TCP_REDIR_MAP);
@@ -2428,6 +2540,7 @@ static void build_tcp_redir(struct nft_table *t, const struct spec *sp) {
             ir_x(r, "meta l4proto tcp");
             ir_x(r, "%s != 0x00000000", m);
             ir_x(r, "fib daddr type != local");
+            if (sp->dns.guard.enabled) ir_x(r, "tcp dport != 53");
             if (k == 1 && plat()->local_dns) ir_x(r, "tcp dport != 53");
             ir_counter(r, 0, 0);
             ir_x(r, "redirect to :meta mark and 0x%08x map @%s", STEER_MARK_MASK, TCP_REDIR_MAP);

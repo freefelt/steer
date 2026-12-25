@@ -780,9 +780,8 @@ static int dev_configure(int *probe_created,const char *who, const char *dev, co
         log_error("output %s: RelayKey/RelayPath need the userspace tunnel", who);
         goto out;
     }
-    int needs = awg_conf_needs_awg(&c);
     uint16_t famid = 0;
-    int famver = 0, is_awg = 0;
+    int famver = 0, is_awg = 1;
     int have_awg = genl_family(AWG_GENL_NAME, &famid, &famver) == 0;
     char live_kind[32] = "";
     int index = 0;
@@ -793,22 +792,13 @@ static int dev_configure(int *probe_created,const char *who, const char *dev, co
                   live_kind[0] ? live_kind : "?");
         goto out;
     }
-    int recreate = 0;
-    if (lq == 0 && !strcmp(live_kind, WG_GENL_NAME_) && !needs) is_awg = 0;
-    else if (have_awg) {
-        is_awg = 1;
-        if (lq == 0 && strcmp(live_kind, AWG_GENL_NAME) != 0) recreate = 1;
-    } else if (needs) {
-        log_error("output %s: tunnel not started: the config uses obfuscation, but the kernel has no AmneziaWG "
-                  "module", who);
+    if (!have_awg) {
+        log_error("output %s: tunnel not started: the kernel has no AmneziaWG module", who);
         goto out;
-    } else {
-        is_awg = 0;
-        /* Устройство amneziawg при пропавшем модуле быть не может; если ядро всё же его
-         * показывает — пересоздаём тем, что есть. */
-        if (lq == 0 && strcmp(live_kind, WG_GENL_NAME_) != 0) recreate = 1;
     }
-    if (is_awg) {
+    int recreate = 0;
+    if (lq == 0 && strcmp(live_kind, AWG_GENL_NAME) != 0) recreate = 1;
+    {
         const char *why = NULL;
         int need_ver = awg_conf_min_version(&c, &why);
         if (need_ver > famver) {
@@ -816,11 +806,8 @@ static int dev_configure(int *probe_created,const char *who, const char *dev, co
                       "%d", who, why ? why : "a parameter", need_ver, famver);
             goto out;
         }
-    } else if (genl_family(WG_GENL_NAME_, &famid, &famver) != 0) {
-        log_error("output %s: tunnel not started: the kernel has neither AmneziaWG nor WireGuard", who);
-        goto out;
     }
-    const char *kind = is_awg ? AWG_GENL_NAME : WG_GENL_NAME_;
+    const char *kind = AWG_GENL_NAME;
     struct awg_sig now = conf_sig(&c), old;
     if (lq == 0 && !recreate && is_awg && sig_read(dev, &old) == 0 && sig_lost(&old, &now))
         recreate = 1;
@@ -886,8 +873,7 @@ static int dev_configure(int *probe_created,const char *who, const char *dev, co
     if (fresh && (e || addr_error)) goto out;
     sig_write(dev, &now);
     if (loud)
-        log_info("output %s: %s %s (%s%s)", who, dev, created ? "created" : "reconfigured", kind,
-                 is_awg && needs ? ", obfuscated" : "");
+        log_info("output %s: %s %s (%s)", who, dev, created ? "created" : "reconfigured", kind);
     rc = 0;
 out:
     if (msg) { steer_wipe(msg, cap); free(msg); }
@@ -1075,8 +1061,8 @@ int awg_dev_supports(const struct awg_conf *c) {
     int ver;
     for (size_t i=0; i<c->peer_n; i++)
         if (c->peer[i].has_relay || c->peer[i].relay_len) return 0;
-    if (!genl_family(AWG_GENL_NAME,&id,&ver)) return ver>=awg_conf_min_version(c,NULL);
-    return !awg_conf_needs_awg(c) && !genl_family(WG_GENL_NAME_,&id,&ver);
+    if (genl_family(AWG_GENL_NAME,&id,&ver)) return 0;
+    return ver>=awg_conf_min_version(c,NULL);
 }
 
 int awg_dev_tun_up(const char *dev, const struct awg_conf *c) {

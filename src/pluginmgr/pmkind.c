@@ -8,10 +8,8 @@
 
 /* Виды ядра, которые плагин официального репозитория дополняет (impl: core). key — ключ выхода, при
  * котором плагин нужен (helper.when его манифеста); NULL — нужен всякому выходу вида. */
-static const struct { const char *kind, *key, *plugin; } CORE_EXT[] = {
-    { "awg",       NULL,   "awg"  },   /* допуск, зависимости и UI вида awg */
-};
-#define CORE_EXT_N (sizeof(CORE_EXT) / sizeof(CORE_EXT[0]))
+static const struct { const char *kind, *key, *plugin; } CORE_EXT[1];
+#define CORE_EXT_N 0
 
 int pm_core_ext_kind(const char *name) {
     if (!name) return 0;

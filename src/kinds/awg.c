@@ -230,39 +230,9 @@ static int warp_waiting(const struct output *o) {
 }
 
 static int use_tun(const struct output *o, const struct awg_conf *known) {
-    if (!strcmp(plat()->name,"android") || o->awg.mode==AWG_USER) return 1;
-    if (o->awg.mode==AWG_KERNEL || !awg_worker || out_owned_by(o,NULL,NULL)) return 0;
-    if (known) return !awg_dev_supports(known);
-    struct awg_conf c;
-    struct awg_secrets s;
-    char err[128];
-    if (awg_conf_load(o->awg.conf,&c,&s,err,sizeof err)) {
-        awg_secrets_wipe(&s); awg_conf_free(&c);
-        return 0;
-    }
-    awg_secrets_wipe(&s);
-    int tun=!awg_dev_supports(&c);
-    awg_conf_free(&c);
-    return tun;
-}
-
-/* Команда запускается тем же супервизором, что и xsteer. Ни текст
- * файла, ни адрес пира в командную строку не попадают. */
-static int awg_helper(const struct spec *sp, const struct output *o, struct kind_helper *h) {
-    (void)sp;
-    if (!awg_worker || !use_tun(o,NULL) || warp_waiting(o)) return -1;
-    h->marks=1;
-    kind_sig_mix(&h->sig,o->device,strlen(o->device));
-    kind_sig_mix(&h->sig,o->awg.conf,strlen(o->awg.conf));
-    FILE *f=fopen(o->awg.conf,"r");
-    if (f) {
-        char b[4096];
-        size_t n;
-        while ((n=fread(b,1,sizeof b,f))) kind_sig_mix(&h->sig,b,n);
-        steer_wipe(b,sizeof b);
-        fclose(f);
-    }
-    return kind_helper_cmd(h,"awg-userspace");
+    /* Userspace/TUN removed from this fork: AWG is always the kernel module. */
+    (void)o; (void)known;
+    return 0;
 }
 
 int awg_run_output(const struct spec *sp, const char *name) {
@@ -610,12 +580,7 @@ void awg_status_json(FILE *out, const struct output *o) {
  * В базовой сборке без wolfSSL доступны разбор файла и путь через netlink.
  * Помощник и вход VpnService входят в полные сборки. */
 static int awg_parse(struct output *o, const struct out_keys *k, struct err *e) {
-    if (!strcmp(k->userspace,"required")) o->awg.mode=AWG_USER;
-    else if (!strcmp(k->userspace,"off")) o->awg.mode=AWG_KERNEL;
-    else if (!*k->userspace || !strcmp(k->userspace,"auto")) o->awg.mode=AWG_AUTO;
-    else return err_setc(e,"spec.awg_mode","outputs.%s: userspace — auto, required или off",o->name);
-    if (o->awg.mode==AWG_KERNEL && !strcmp(plat()->name,"android"))
-        return err_setc(e,"spec.awg_mode","outputs.%s: на Android userspace отключить нельзя",o->name);
+    o->awg.mode=AWG_KERNEL;
     snprintf(o->awg.conf, sizeof(o->awg.conf), "%s", k->conf);
     /* Имя устройства выбирает движок так, чтобы оно не выдавало туннель (см.
      * awg_default_ifname в awg.h). Названное явно обязано тому же правилу: приложение
@@ -640,7 +605,6 @@ static int awg_parse(struct output *o, const struct out_keys *k, struct err *e) 
 /* Обратное awg_parse (`steer spec convert`): путь и имя устройства, выведенные из имени выхода,
  * не пишутся. */
 static void awg_keys_of(const struct output *o, struct out_keys *k) {
-    if (o->awg.mode!=AWG_AUTO) strcpy(k->userspace,o->awg.mode==AWG_USER?"required":"off");
     char def[256];
     snprintf(def, sizeof(def), "%s/awg/%.200s.conf", plat()->etc_dir, o->name);
     if (strcmp(def, o->awg.conf) != 0) snprintf(k->conf, sizeof(k->conf), "%s", o->awg.conf);
@@ -667,8 +631,7 @@ static void awg_status(FILE *out, const struct spec *sp, const struct output *o)
 const struct kind_ops kind_awg = {
     .name = "awg",
     .caps = KC_DEVICE | KC_MARK | KC_CTMARK | KC_ENGINE_OWNED | KC_OVER | KC_SKIP_ZAPRET | KC_IPV6,
-    .keys = KK_CONF | KK_USERSPACE,
-    .helper = awg_helper,
+    .keys = KK_CONF,
     .parse = awg_parse,
     .keys_of = awg_keys_of,
     .health = awg_health,

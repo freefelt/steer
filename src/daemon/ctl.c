@@ -3122,7 +3122,7 @@ static void log_start_details(void) {
     if (*on) log_write(LOG_AT(LC_PLUGIN, LL_INFO), "enabled: %s", on);
     if (!log_debug_on()) return;
     static const char *const F[] = { "/proc/net/if_inet6", "/dev/net/tun", "/proc/net/nf_conntrack",
-                                     "/sys/module/nf_flow_table", "/sys/module/wireguard", "/sys/module/amneziawg",
+                                     "/sys/module/nf_flow_table", "/sys/module/amneziawg",
                                      "/sys/module/nft_tproxy", "/sys/module/nft_queue", "/sys/module/tls", NULL };
     char l[512];
     size_t o = 0;

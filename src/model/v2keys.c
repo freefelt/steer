@@ -42,6 +42,7 @@ static const struct v2key T[] = {
       "Вместе с mac в одном клиенте не пишется.", NULL, "[\"192.168.1.50\"]" },
     { V2S_CLIENT, "mac", VT_STRS, 0, "MAC-адреса клиента.", NULL, "[\"aa:bb:cc:dd:ee:01\"]",
       .pat = "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$" },
+    { V2S_CLIENT, "dns", VT_STRS, 0, "DNS-адреса, всегда разрешённые этому клиенту.", NULL, "[\"1.1.1.1\"]" },
     { V2S_CLIENT, "uid", VT_STRS, VF_PHONE | VF_ITEM_NUM, "Приложения телефона: UID вида 10123 или диапазон 10000-10099.",
       NULL, "[10123]" },
     { V2S_CLIENT, "self", VT_BOOL, VF_PHONE, "Трафик всех приложений самого устройства.", NULL, "true" },
@@ -121,8 +122,6 @@ static const struct v2key T[] = {
       .pat = CC_PAT, .when = "pick=latency|order", .who = W_GROUP, .owner = "kind: group" },
 
     /* ---- outputs: ключи видов (KK_*) ---------------------------------------------------- */
-    { V2S_OUT, "userspace", VT_STR, 0, "Исполнение туннеля. auto выбирает доступный модуль, на Android всегда userspace.",
-      "\"auto\"", "\"required\"", "auto|required|off", .who = W_KK, .kk = KK_USERSPACE, .owner = "kind: awg" },
     { V2S_OUT, "conf", VT_STR, VF_PATH, "Файл настройки в стиле wg; без ключа {etc}/<вид>/<имя>.conf.", NULL,
       "\"awg/x.conf\"", .who = W_KK, .kk = KK_CONF, .owner = "kind: awg" },
     { V2S_OUT, "strategy", VT_STR, VF_PATH, "Файл стратегии обхода DPI.", NULL, "\"recheck/strategy.json\"",
@@ -144,11 +143,19 @@ static const struct v2key T[] = {
     { V2S_DNS, "traceroute_hops", VT_BOOL, 0, "Трассировка через поддельные адреса видит настоящие узлы.", "false", "true" },
     { V2S_DNS, "mesh_clients", VT_BOOL, 0, "Устройства за Tailscale/ZeroTier, в том числе через exit-node, идут по правилам LAN; "
       "их DNS (TCP/UDP :53) перенаправляется на резолвер steer.", "false", "true" },
+    { V2S_DNS, "guard", VT_OBJ, 0, "Политика DNS клиентов: главный DNS, остальные DNS и исключения.", NULL, "{}", .sub = V2S_DNS_GUARD },
 
     { V2S_CACHE_TTL, "min", VT_INT, 0, "Ответ живёт не меньше, секунд.", "10", "10", .range = 1, .lo = 0, .hi = 86400 },
     { V2S_CACHE_TTL, "max", VT_INT, 0, "Ответ живёт не дольше, секунд.", "3600", "3600", .range = 1, .lo = 1, .hi = 604800 },
     { V2S_CACHE_TTL, "negative", VT_INT, 0, "Срок отрицательного ответа (NXDOMAIN, пустой), секунд.", "30", "30",
       .range = 1, .lo = 0, .hi = 86400 },
+
+    { V2S_DNS_GUARD, "enabled", VT_BOOL, 0, "Включить перехват DNS клиентов.", "false", "true" },
+    { V2S_DNS_GUARD, "main", VT_STR, 0, "Главный DNS (IPv4), которому разрешены запросы и куда перенаправляются чужие.", NULL, "\"192.168.1.2\"" },
+    { V2S_DNS_GUARD, "other", VT_STR, 0, "Что делать с DNS, кроме главного и разрешённых: block, redirect, allow.", "\"block\"", "\"block\"", "block|redirect|allow" },
+    { V2S_DNS_GUARD, "only_external", VT_BOOL, 0, "Применять политику только к DNS вне локальных адресов.", "false", "true" },
+    { V2S_DNS_GUARD, "block_dot", VT_BOOL, 0, "В режиме block блокировать также DoT (TCP 853).", "false", "true" },
+    { V2S_DNS_GUARD, "allow", VT_STRS, 0, "DNS-адреса, всегда разрешённые клиентам.", NULL, "\"[\"1.1.1.1\"]\"" },
 
     /* ---- dns: сервер и группа серверов -------------------------------------------------- */
     { V2S_DNS_UP, "url", VT_STR, VF_REQUIRED, "Адрес сервера: https://, tls://, quic://, h3://, udp://, tcp://.",

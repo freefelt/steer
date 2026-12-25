@@ -277,10 +277,6 @@ int main(int argc, char **argv) {
     const char *spec = a.spec, *arg = a.npos ? a.pos[0] : NULL;
 
     if (!strcmp(cmd, "amnezia-import")) return cmd_amnezia_import(arg);
-    if (!strcmp(cmd, "awg-userspace")) {
-        if (load_spec(spec,&cfg,&e)<0 || registry_assign(&cfg,&e)<0) err_die(&e);
-        return awg_run_output(&cfg,arg);
-    }
     if (!strcmp(cmd, "apply")) return cmd_apply(spec, a.dry_run);
     /* Карта nft для плагинов: таблица, базовые цепочки с приоритетами числом, слоты (steer-api.md, 5.1). */
     /* Схема спеки v2 (docs/spec-schema.md): таблицы ключей разбора, реестры видов и плагинов. */

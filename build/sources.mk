@@ -234,7 +234,7 @@ PLUGIN_PRIM_SRC := src/lib/sigverify.c src/lib/untar.c
 VLESS_MOD_SRC := src/proto/vless/vlmain.c src/proto/vless/vldial.c \
                  src/proto/vless/client.c src/proto/vless/vless_proto.c src/proto/vless/vision.c
 AWG_WIRE_SRC := src/proto/awg/awgnoise.c src/proto/awg/awgwire.c src/proto/awg/awgsession.c src/proto/awg/awgfd.c
-EXT_ROUTER_SRC := $(AWG_WIRE_SRC) src/proto/awg/awgworker.c src/proto/vless/sub.c $(SUBLINK_SRC) $(VLESS_MOD_SRC) $(STACK_SRC) $(TRANSPORT_SRC) $(PLUGIN_PRIM_SRC) \
+EXT_ROUTER_SRC := $(AWG_WIRE_SRC) src/proto/vless/sub.c $(SUBLINK_SRC) $(VLESS_MOD_SRC) $(STACK_SRC) $(TRANSPORT_SRC) $(PLUGIN_PRIM_SRC) \
                   src/proto/xsteer/xsclient.c src/proto/xsteer/xsqos.c src/proto/xsteer/xsbootstrap.c src/proto/vless/subfetch.c src/proto/tls/tlsprobe.c \
                   src/proto/tls/urltls.c
 EXT_SERVER_SRC := src/proto/xsteer/xshub.c
@@ -390,7 +390,7 @@ PROFILE_net1 := $(AWG_WIRE_SRC) src/lib/awgconf.c src/lib/awgparams.c $(TUNNEL_S
 # примитивов и QUIC — ядро берёт из net1 (libs2p-net.so.1 — библиотека пакета steer-core, DT_NEEDED у libsteer
 # и steerd; имена — с приставкой s2p_, тот же заголовок переименования, что у плагинов). До 2.8 эти файлы
 # собирались дважды: в libsteer для ядра и в net1 для протоколов.
-PROFILE_libsteer := src/proto/awg/awgworker.c $(LIBSTEER_OWN_SRC) src/proto/tls/plughttp.c $(PLUGIN_PRIM_SRC) \
+PROFILE_libsteer := $(LIBSTEER_OWN_SRC) src/proto/tls/plughttp.c $(PLUGIN_PRIM_SRC) \
                     src/proto/quic/qcdoq.c
 # Проверка ABI net1 при запуске помощника (src/net1/s2pcheck.c) — в каждом плагине на net1.
 NET1_CHECK_SRC := src/net1/s2pcheck.c

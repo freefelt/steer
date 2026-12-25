@@ -206,6 +206,16 @@ static void client_flow(FILE *f, const struct spec_client *c) {
         }
         fputc(']', f);
     }
+    if (c->dns_n) {
+        fputs(", ", f);
+        fk(&w, "dns");
+        fputc('[', f);
+        for (size_t i = 0; i < c->dns_n; i++) {
+            if (i) fputs(", ", f);
+            yq(f, c->dns[i]);
+        }
+        fputc(']', f);
+    }
     fputs(" }", f);
 }
 
@@ -388,7 +398,6 @@ static int output_flow(FILE *f, struct err *e, const struct output *o, const str
         if (k->keys_of) k->keys_of(o, &kk);
         fs(&w, "kind", k->name);
         if (out_has_device(o) && o->device[0] && !kk.device_derived) fs(&w, "device", o->device);
-        if (kk.userspace[0]) fs(&w, "userspace", kk.userspace);
         if (kk.conf[0]) fpath(&w, "conf", kk.conf);
         if (kk.opts_file[0]) fpath(&w, "strategy", kk.opts_file);
     }
@@ -536,7 +545,8 @@ static int spec_print_v2_body(FILE *f, const struct spec *s, struct err *e, stru
 
     size_t named_up = 0;
     for (size_t i = 0; i < s->dns.up_n; i++) named_up += !s->dns.up[i].inl;
-    if (s->traceroute_hops || s->dns.mesh_clients || s->dns.map_disabled || s->dns.cache || named_up || s->dns.boot_n) {
+    if (s->traceroute_hops || s->dns.mesh_clients || s->dns.map_disabled || s->dns.cache || named_up || s->dns.boot_n ||
+        s->dns.guard.enabled || s->dns.guard.main[0] || s->dns.guard.allow_n || s->dns.guard.only_external || s->dns.guard.block_dot) {
         fputs("\ndns:\n", f);
         if (s->dns.map_disabled) fputs("  export_map: false\n", f);
         if (s->dns.mesh_clients) fputs("  mesh_clients: true\n", f);
@@ -552,6 +562,22 @@ static int spec_print_v2_body(FILE *f, const struct spec *s, struct err *e, stru
             fputs("  ", f);
             fseq_s(&w, "bootstrap", s->dns.boot[0], sizeof(s->dns.boot[0]), s->dns.boot_n);
             fputc('\n', f);
+        }
+        if (s->dns.guard.enabled || s->dns.guard.main[0] || s->dns.guard.allow_n || s->dns.guard.only_external || s->dns.guard.block_dot) {
+            const char *om = s->dns.guard.mode == DNSGUARD_REDIRECT ? "redirect" :
+                             s->dns.guard.mode == DNSGUARD_ALLOW ? "allow" : "block";
+            fputs("  guard:\n", f);
+            fprintf(f, "    enabled: %s\n", s->dns.guard.enabled ? "true" : "false");
+            if (s->dns.guard.main[0]) fprintf(f, "    main: %s\n", s->dns.guard.main);
+            fprintf(f, "    other: %s\n", om);
+            if (s->dns.guard.only_external) fputs("    only_external: true\n", f);
+            if (s->dns.guard.block_dot) fputs("    block_dot: true\n", f);
+            if (s->dns.guard.allow_n) {
+                struct flow w = { f, 0 };
+                fputs("    ", f);
+                fseq_s(&w, "allow", s->dns.guard.allow[0], sizeof(s->dns.guard.allow[0]), s->dns.guard.allow_n);
+                fputc('\n', f);
+            }
         }
         if (s->dns.general && s->dns.general <= s->dns.up_n) {
             fputs("  upstream: ", f);
