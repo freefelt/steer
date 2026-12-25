@@ -242,3 +242,7 @@ build/awg-cross/
 build/awgconf-test.o
 
 build/xsdatabench
+
+# macOS metadata
+.DS_Store
+._*

@@ -8,7 +8,7 @@ set -eu
 
 VERSION="$(cat VERSION 2>/dev/null || echo 0.1.0)"
 
-# В VERSION только цифры и точки. Этой строкой собираются имя файла пакета
+# В VERSION — x.y.z или x.y.zkaN (upstream + номер сборки KA). Этой строкой собираются имя файла пакета
 # (`steer-extended-26.9-1_<арх>.apk`), версия для apk/opkg и тег релиза — пробелу и буквам там
 # места нет ни в одном из трёх мест. Заодно её читает интерфейс splify2 через менеджер пакетов и
 # сравнивает с релизами; версия с буквами в этом сравнении оказалась бы несравнимой.
@@ -19,10 +19,17 @@ VERSION="$(cat VERSION 2>/dev/null || echo 0.1.0)"
 # Число составляющих НЕ проверяется: «26.9» — такая же законная версия, как «1.2.0», и требовать
 # три части значило бы отвергать собственный выпуск.
 case "$VERSION" in
-    ''|*[!0-9.]*)
-        echo "в VERSION только цифры и точки, а там: «$VERSION»" >&2
-        echo "кодовое имя выпуска задаётся заголовком релиза на GitHub, а не файлом VERSION" >&2
+    [0-9]*.[0-9]*.[0-9]*ka[0-9]*|[0-9]*.[0-9]*.[0-9]*)
+        ;;
+    *)
+        echo "версия должна быть x.y.z или x.y.zkaN (например, 2.8.2ka1), а там: «$VERSION»" >&2
         exit 1 ;;
+esac
+# APK не принимает буквы в version. Для форкового x.y.zkaN пакетная версия —
+# x.y.z-rN, а отображаемая/бинарная остаётся x.y.zkaN. Имена файлов сохраняют VERSION.
+case "$VERSION" in
+    *ka*) PKGVER="${VERSION%%ka*}-r${VERSION##*ka}" ;;
+    *) PKGVER="$VERSION-r1" ;;
 esac
 # Ревизия сборки: чем этот бинарник отличается от релиза с тем же номером версии. Версия
 # между релизами не меняется, поэтому релизный движок и движок из main через два коммита
@@ -243,14 +250,14 @@ pkg_deps() {  # ФАЙЛ_БИНАРНИКА ВИД (core|mod|tun) -> "nftables i
 OURS=" steer-core "
 dep_apk() {  # ИМЕНА через пробел -> "имя=версия ..." для наших
     for _d in $1; do
-        case "$OURS" in *" $_d "*) printf '%s=%s-r1 ' "$_d" "$VERSION" ;; *) printf '%s ' "$_d" ;; esac
+        case "$OURS" in *" $_d "*) printf '%s=%s ' "$_d" "$PKGVER" ;; *) printf '%s ' "$_d" ;; esac
     done
 }
 dep_ipk() {  # ИМЕНА через пробел -> "имя (= версия), ..." для наших
     _sep=""
     for _d in $1; do
         case "$OURS" in
-            *" $_d "*) printf '%s%s (= %s-1)' "$_sep" "$_d" "$VERSION" ;;
+            *" $_d "*) printf '%s%s (= %s)' "$_sep" "$_d" "$PKGVER" ;;
             *)         printf '%s%s' "$_sep" "$_d" ;;
         esac
         _sep=", "
@@ -268,7 +275,7 @@ mk_ipk() {
     mkdir -p "$ipk_root/CONTROL"
     {
         echo "Package: $ipk_name"
-        echo "Version: $VERSION-1"
+        echo "Version: $PKGVER"
         [ -n "$ipk_dep" ] && echo "Depends: $ipk_dep"
         echo "Architecture: $ipk_arch"
         echo "Maintainer: xyzmean"
@@ -292,7 +299,7 @@ mk_ipk() {
     if TAR="$(command -v tar) --owner=0 --group=0" "$PWD/$IPKG" "$ipk_root" "$PWD/$OUT" >/dev/null 2>&1; then
         # ipkg-build называет файл через подчёркивания; приводим к тому же виду, что у
         # apk, чтобы в релизе оба формата одного пакета лежали рядом и читались одинаково.
-        mv "$OUT/${ipk_name}_${VERSION}-1_${ipk_arch}.ipk" \
+        mv "$OUT/${ipk_name}_${PKGVER}_${ipk_arch}.ipk" \
            "$OUT/${ipk_name}-${VERSION}-1_${ipk_arch}.ipk" 2>/dev/null || true
     else
         echo "    (ipk packaging failed for $ipk_name $ipk_arch)"
@@ -628,7 +635,7 @@ EOF
             # provides — на КАЖДОЕ имя «заменяет», а не на первое (plugin-sdk/docs/open.md, О-23):
             # steer-core 2.1 закрывает собой все прежние пакеты модулей (migration-2.1.md, раздел 2).
             _pv=""
-            for _n1 in $_rp; do _pv="$_pv${_pv:+ }$_n1=$VERSION-r1"; done
+            for _n1 in $_rp; do _pv="$_pv${_pv:+ }$_n1=$PKGVER"; done
             _dinfo="$_dinfo --info replaces:'$_rp' --info provides:'$_pv'"
             _ipkx="$(printf '%s\nReplaces: %s\nProvides: %s' "$_ipkx" "$(echo $_rp | sed 's/ /, /g')" "$(echo $_rp | sed 's/ /, /g')")"
             _ipkx="$(printf '%s' "$_ipkx" | sed '/^$/d')"
@@ -650,7 +657,7 @@ EOF
         # После сборки проверяется, что в архиве нет других владельцев.
         docker run --rm -v "$PWD":/w -w /w alpine:latest sh -c \
             "apk add --no-cache apk-tools >/dev/null 2>&1; rm -rf /tmp/pkgroot && cp -a $_r /tmp/pkgroot && chown -R 0:0 /tmp/pkgroot && apk mkpkg \
-               --info name:$_n --info version:$VERSION-r1 \
+               --info name:$_n --info version:$PKGVER \
                --info description:'$_ds' \
                --info arch:$arch $_dinfo \
                $( [ -f build/scripts/$_sk.preinst ] && echo "--script pre-install:build/scripts/$_sk.preinst --script pre-upgrade:build/scripts/$_sk.preinst") \
